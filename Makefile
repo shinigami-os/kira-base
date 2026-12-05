@@ -1,7 +1,7 @@
 SYSROOT = $(CURDIR)/build/sysroot
 INITRAMFS_ROOT = $(CURDIR)/build/initramfs-root
 KERNEL_VERSION = $(shell [ -f ../shinigami/include/config/kernel.release ] && cat ../shinigami/include/config/kernel.release || echo "unknown")
-KIRA_BASE_VERSION = 26.11-8
+KIRA_BASE_VERSION = 26.12
 SOURCE_DIR = build/sources
 MUSL_V = 1.2.6
 BUSYBOX_V = 1.38.0
@@ -398,6 +398,7 @@ build/stamps/sysroot.stamp: build/stamps/wrapper.stamp build/stamps/busybox.stam
 	fi; \
 	$(MAKE) -C $(SHINIGAMI) LLVM=1 CC="$$CLANG_CC" HOSTCC="$$CLANG_CC" -j$(JOBS)
 	sudo $(MAKE) -C $(SHINIGAMI) LLVM=1 INSTALL_MOD_PATH=$(SYSROOT) modules_install
+	sudo rm -f $(SYSROOT)/lib/modules/*/build
 	sudo chown -R $(or $(SUDO_UID),$(shell id -u)):$(or $(SUDO_GID),$(shell id -g)) $(SHINIGAMI)
 	sudo /sbin/depmod -b $(SYSROOT) $$(cat $(SHINIGAMI)/include/config/kernel.release)
 	mkdir -p $(SYSROOT)/etc/ssl/certs
