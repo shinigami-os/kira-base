@@ -11,6 +11,7 @@ dhcpcd:x:999:
 cdrom:x:11:
 tape:x:26:
 kvm:x:36:
+render:x:996:
 sgx:x:39:
 wheel:x:998:
 netdev:x:997:

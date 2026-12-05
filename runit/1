@@ -16,6 +16,12 @@ mkdir -p /run/udev
 if [ -d /sys/firmware/efi ]; then
     mount -t efivarfs efivarfs /sys/firmware/efi/efivars
 fi
+# the udev rules give the GPU render nodes to this group
+grep -q '^render:' /etc/group || echo 'render:x:996:' >> /etc/group
+# installs made before flux 26.12-1 left this root:root, and polkitd could not read the rules in it
+if [ -d /etc/polkit-1/rules.d ] && grep -q '^polkitd:' /etc/group; then
+    chgrp polkitd /etc/polkit-1/rules.d
+fi
 # nothing else reads /etc/fstab: without these /boot/efi stays unmounted and swap never activates
 mount -a 2>/dev/null || true
 swapon -a 2>/dev/null || true
