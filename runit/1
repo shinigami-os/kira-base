@@ -89,6 +89,11 @@ ip link set lo up
 # console and the greeter always agree on the layout
 keymap_file=$(ls /etc/keymaps/*.bmap 2>/dev/null | head -n1)
 [ -n "$keymap_file" ] && loadkmap < "$keymap_file" 2>/dev/null
+# installs made before 26.12-1 all got the base's KEYMAP=fr, whatever layout was picked, and The Line reads it there
+if [ -n "$keymap_file" ] && grep -qx 'KEYMAP=fr' /etc/vconsole.conf 2>/dev/null; then
+    keymap_name=${keymap_file##*/}
+    echo "KEYMAP=${keymap_name%%[-.]*}" > /etc/vconsole.conf
+fi
 true
 
 # not hardware-triggered like most modules, so bluetoothd needs it modprobed explicitly
