@@ -3,6 +3,11 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 echo "[stage 3] shutting down..."
 
+mkdir -p /var/lib/kira/backlight
+for dir in /sys/class/backlight/*; do
+    [ -r "$dir/brightness" ] && cat "$dir/brightness" > "/var/lib/kira/backlight/${dir##*/}"
+done
+
 echo "[stage 3] stopping services..."
 sv -w 7 force-stop /etc/sv/* 2>/dev/null
 sv exit /etc/sv/* 2>/dev/null
