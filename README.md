@@ -26,12 +26,14 @@ kira-base follows a strict **core vs flux-managed** boundary:
 |---|---|---|
 | libc | musl | 1.2.6 |
 | Init | runit | 2.3.1 |
-| Userland | BusyBox (static) | 1.38.0 |
-| Device management | eudev | 3.2.14 |
-| Module autoload | kmod (libkmod only, built for eudev) | 34.2 |
-| DHCP | dhcpcd | 10.5.2 (binary only : service via kira-net) |
-| TLS | LibreSSL | 4.3.1 |
-| Package manager | flux | cloned fresh from the `flux` repo's default branch at build time, always the latest commit |
+| Userland | BusyBox (static PIE) | 1.38.0 |
+| Device management | eudev | 3.3.2 |
+| Module autoload | kmod (libkmod only, built for eudev) | 34.4 |
+| DHCP | dhcpcd | 10.5.3 (binary only : service via kira-net) |
+| TLS | LibreSSL | 4.4.1 |
+| Downloads | curl, zlib, zstd | 8.24.0, 1.4, 1.6.0 |
+| Signatures | minisign, libsodium | 2.0.1, 1.0.22 |
+| Package manager | flux | the latest release tag of the `flux` repo at build time |
 
 ## Build
 
@@ -112,7 +114,7 @@ The serial console (`console` service) only starts when the kernel command line 
 
 ## Versioning
 
-Same release-based scheme as `flux`: `YY.MM`, optionally `-N` for a hotfix release in that month (e.g. current: `26.11-1`). `KIRA_BASE_VERSION` in the Makefile is the single source of truth; it gets baked into every built sysroot as `/etc/kira-release` (`KIRA_BASE_VERSION=26.11-1`).
+Same release-based scheme as `flux`: `YY.MM`, optionally `-N` for a hotfix release in that month (e.g. current: `26.12-2`). `KIRA_BASE_VERSION` in the Makefile is the single source of truth; it gets baked into every built sysroot as `/etc/kira-release` (`KIRA_BASE_VERSION=26.12-2`).
 
 **Updating an installed system: `flux sys upgrade base`.** Unlike flux (a single binary, atomically replaceable) kira-base ships musl, BusyBox, and runit : things every running process and PID 1 itself depend on continuously, so it can't rebuild itself from source on an installed system (no cross-toolchain or kernel tree there) or hot-swap its core the way flux hot-swaps its own binary. Instead:
 - `make` here produces `build/rootfs.tar.xz` (the full sysroot) and `build/initramfs.cpio.gz`.
@@ -127,7 +129,12 @@ This relies on the minimal-initramfs + `switch_root` boot model (`runit/1-initra
 
 The Makefile carries no comments; the reasons for its less obvious steps are here.
 
-- **`wrapper.stamp`.** It fixes two things in the `musl-gcc` wrapper before anything is built with it. Kira's gcc always asks the linker for `libssp_nonshared`, which the wrapper cannot find (it only searches the sysroot), so an empty stub is added to the link path, outside the sysroot. And gcc defaults to PIE, so a plain `-static` link made a static-PIE with the dynamic-PIE start file, which crashes at once (BusyBox, runit and runit-init all did, and the system would not boot): `scripts/musl-gcc` is the wrapper, adding `-no-pie` to static links, and the sysroot step refuses an image whose BusyBox, runit or runit-init is not a plain executable. Every component built with the wrapper depends on this stamp.
+- **Sources.** Every tarball is checked against `sources.sha256` before it is extracted, and a missing line fails the build like a wrong one. Bumping a version means adding its checksum, taken from the upstream signature or published checksum (musl, BusyBox, curl and zlib sign with GPG, libsodium and minisign with minisign, kmod through kernel.org's signed checksum list, LibreSSL, zstd and dhcpcd publish checksums). flux, Intel's microcode and linux-firmware's AMD microcode come from their latest release tag, never from an unreleased commit.
+- **Compiler flags.** Every component gets `OPT_CFLAGS` (`-O2`, `-fstack-protector-strong`, `-fstack-clash-protection`) and `HARDEN_LDFLAGS` (full RELRO, immediate binding, non-executable stack). They are spelled out because handing `CFLAGS` to a configure script replaces its default `-O2`: before 26.12-2, kmod, eudev, LibreSSL, libsodium, dhcpcd, runit and flux were built without any optimisation.
+- **`wrapper.stamp`.** It fixes two things in the `musl-gcc` wrapper before anything is built with it. Kira's gcc always asks the linker for `libssp_nonshared`, which the wrapper cannot find (it only searches the sysroot), so an empty stub is added to the link path, outside the sysroot. And gcc defaults to PIE, so static programs are linked as static PIEs: `scripts/musl-gcc` turns `-static` into `-static-pie`, and the specs give such a link musl's `rcrt1.o`, which relocates the program at start, and no dynamic loader. Without `rcrt1.o` a static PIE crashes at once (BusyBox, runit and runit-init did in 26.11, and the system would not boot), so the sysroot step refuses an image whose BusyBox, runit or runit-init asks for a loader or a shared library, and runs the new BusyBox once. Every component built with the wrapper depends on this stamp.
+- **The kernel.** The sysroot step builds it with Shinigami's own `scripts/build-kira.sh`, the same command as building the kernel first, so a tree already built that way is reused instead of every object being compiled again.
+- **BusyBox.** Its server applets (telnetd, httpd, ftpd, tftpd, dnsd, udhcpd, inetd, fakeidentd, sendmail, tcpsvd, udpsvd, ntpd, `nc` listening) are left out: nothing in Kira starts them. The clients stay.
+- **dhcpcd.** It has its own `dhcpcd` user, so its privilege separation works.
 - **eudev and libkmod.** libtool would link the host's `/usr/lib/libkmod.so` (built against OpenSSL 3) through kmod's `.la` file, so the eudev step removes that file first and eudev links the sysroot's own libkmod. eudev's own modules are only autoloaded because of this (see the comment in `runit/1`).
 - **polkit's PAM file.** Without `/etc/pam.d/polkit-1`, PAM falls back to `/etc/pam.d/other`, which Kira does not have, and every polkit authentication failed (pkexec, the desktop's password dialogs).
 - **File ownership.** Files made by plain `cp` and `printf` in the sysroot step belong to whoever ran make, and `--numeric-owner` would bake that uid into the image, where it becomes whichever user has the same uid on the booting machine. Everything is normalized to root at the end, and `/etc/shadow` keeps the image's own `shadow` group, by number (a bare `shadow` would resolve against the build host's group file, and `unix_chkpwd` could not read `/etc/shadow` on the installed system).
