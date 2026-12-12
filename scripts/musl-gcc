@@ -1,5 +1,14 @@
 #!/bin/sh
+# A static program is linked as a static PIE: the specs give it musl's rcrt1.o, which relocates it at start, so it gets
+# address randomisation. A plain -static with this default-PIE gcc made a static PIE without rcrt1.o, which crashed.
 for arg in "$@"; do
-    [ "$arg" = "-static" ] && exec "${REALGCC:-gcc}" "$@" -no-pie -specs "@SYSROOT@/usr/lib/musl-gcc.specs"
+    if [ "$arg" = "-static" ]; then
+        for arg in "$@"; do
+            shift
+            [ "$arg" = "-static" ] && arg=-static-pie
+            set -- "$@" "$arg"
+        done
+        break
+    fi
 done
 exec "${REALGCC:-gcc}" "$@" -specs "@SYSROOT@/usr/lib/musl-gcc.specs"

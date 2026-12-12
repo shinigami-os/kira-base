@@ -1,23 +1,28 @@
 SYSROOT = $(CURDIR)/build/sysroot
 INITRAMFS_ROOT = $(CURDIR)/build/initramfs-root
 KERNEL_VERSION = $(shell [ -f ../shinigami/include/config/kernel.release ] && cat ../shinigami/include/config/kernel.release || echo "unknown")
-KIRA_BASE_VERSION = 26.12-1
+KIRA_BASE_VERSION = 26.12-2
 SOURCE_DIR = build/sources
 MUSL_V = 1.2.6
 BUSYBOX_V = 1.38.0
 RUNIT_V = 2.3.1
-EUDEV_V = 3.3.0
+EUDEV_V = 3.3.2
 KMOD_V = 34.4
-DHCPCD_V = 10.5.2
+DHCPCD_V = 10.5.3
 ZLIB_V = 1.4
 LIBRESSL_V = 4.4.1
-CURL_V = 8.23.0
+CURL_V = 8.24.0
 ZSTD_V = 1.6.0
-MINISIGN_V = 0.12
+MINISIGN_V = 2.0.1
 LIBSODIUM_V = 1.0.22
-CA_CERTIFICATES_V = 2026-11-05
+CA_CERTIFICATES_V = 2026-12-03
 SHINIGAMI = $(CURDIR)/../shinigami
 JOBS ?= 4
+HARDEN = -fstack-protector-strong -fstack-clash-protection
+OPT_CFLAGS = -O2 $(HARDEN)
+HARDEN_LDFLAGS = -Wl,-z,relro,-z,now,-z,noexecstack
+FETCH = curl -fL -o $@.part $(1) && echo "$$(grep ' $(notdir $@)$$' $(CURDIR)/sources.sha256 | cut -d' ' -f1)  $@.part" | sha256sum -c - && mv $@.part $@
+LATEST_TAG = $$(git ls-remote --tags --refs $(1) | sed 's|.*refs/tags/||' | grep -E '$(2)' | sort -V | tail -n 1)
 
 MUSL_CC = $(SYSROOT)/usr/bin/musl-gcc
 
@@ -52,53 +57,53 @@ build/sysroot/:
 
 #! Downloads
 build/sources/musl-$(MUSL_V).tar.gz: | build/sources/
-	curl -fL -o $@ https://github.com/kraj/musl/archive/refs/tags/v$(MUSL_V).tar.gz
+	$(call FETCH,https://musl.libc.org/releases/musl-$(MUSL_V).tar.gz)
 
 build/sources/runit-$(RUNIT_V).tar.gz: | build/sources/
-	curl -fL -o $@ http://smarden.org/runit/runit-$(RUNIT_V).tar.gz
+	$(call FETCH,https://smarden.org/runit/runit-$(RUNIT_V).tar.gz)
 
 build/sources/busybox-$(BUSYBOX_V).tar.bz2: | build/sources/
-	curl -fL -o $@ https://sources.buildroot.net/busybox/busybox-$(BUSYBOX_V).tar.bz2
+	$(call FETCH,https://busybox.net/downloads/busybox-$(BUSYBOX_V).tar.bz2)
 
 build/sources/eudev-$(EUDEV_V).tar.gz: | build/sources/
-	curl -fL -o $@ https://github.com/eudev-project/eudev/releases/download/v$(EUDEV_V)/eudev-$(EUDEV_V).tar.gz
+	$(call FETCH,https://github.com/eudev-project/eudev/releases/download/v$(EUDEV_V)/eudev-$(EUDEV_V).tar.gz)
 
 build/sources/kmod-$(KMOD_V).tar.xz: | build/sources/
-	curl -fL -o $@ https://www.kernel.org/pub/linux/utils/kernel/kmod/kmod-$(KMOD_V).tar.xz
+	$(call FETCH,https://www.kernel.org/pub/linux/utils/kernel/kmod/kmod-$(KMOD_V).tar.xz)
 
 build/sources/dhcpcd-$(DHCPCD_V).tar.xz: | build/sources/
-	curl -fL -o $@ https://github.com/NetworkConfiguration/dhcpcd/releases/download/v$(DHCPCD_V)/dhcpcd-$(DHCPCD_V).tar.xz
+	$(call FETCH,https://github.com/NetworkConfiguration/dhcpcd/releases/download/v$(DHCPCD_V)/dhcpcd-$(DHCPCD_V).tar.xz)
 
 build/sources/zlib-$(ZLIB_V).tar.gz: | build/sources/
-	curl -fL -o $@ https://github.com/madler/zlib/releases/download/v$(ZLIB_V)/zlib-$(ZLIB_V).tar.gz
+	$(call FETCH,https://github.com/madler/zlib/releases/download/v$(ZLIB_V)/zlib-$(ZLIB_V).tar.gz)
 
 build/sources/libressl-$(LIBRESSL_V).tar.gz: | build/sources/
-	curl -fL -o $@ https://ftp.openbsd.org/pub/OpenBSD/LibreSSL/libressl-$(LIBRESSL_V).tar.gz
+	$(call FETCH,https://ftp.openbsd.org/pub/OpenBSD/LibreSSL/libressl-$(LIBRESSL_V).tar.gz)
 
 build/sources/flux/: | build/sources/
-	git clone --depth=1 https://github.com/shinigami-os/flux $@
+	git clone --depth=1 --branch $(call LATEST_TAG,https://github.com/shinigami-os/flux,^v[0-9]) https://github.com/shinigami-os/flux $@
 
 build/sources/intel-ucode/: | build/sources/
-	git clone --depth=1 https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files $@
+	git clone --depth=1 --branch $(call LATEST_TAG,https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files,^microcode-[0-9]+) https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files $@
 
 build/sources/amd-ucode/: | build/sources/
-	git clone --filter=blob:none --no-checkout --depth=1 https://gitlab.com/kernel-firmware/linux-firmware.git $@
+	git clone --filter=blob:none --no-checkout --depth=1 --branch $(call LATEST_TAG,https://gitlab.com/kernel-firmware/linux-firmware.git,^20[0-9]{6}$$) https://gitlab.com/kernel-firmware/linux-firmware.git $@
 	cd $@ && git sparse-checkout init --cone && git sparse-checkout set amd-ucode && git checkout
 
 build/sources/curl-$(CURL_V).tar.gz: | build/sources/
-	curl -fL -o $@ https://curl.se/download/curl-$(CURL_V).tar.gz
+	$(call FETCH,https://curl.se/download/curl-$(CURL_V).tar.gz)
 
 build/sources/zstd-$(ZSTD_V).tar.gz: | build/sources/
-	curl -fL -o $@ https://github.com/facebook/zstd/releases/download/v$(ZSTD_V)/zstd-$(ZSTD_V).tar.gz
+	$(call FETCH,https://github.com/facebook/zstd/releases/download/v$(ZSTD_V)/zstd-$(ZSTD_V).tar.gz)
 
 build/sources/libsodium-$(LIBSODIUM_V).tar.gz: | build/sources/
-	curl -fL -o $@ https://download.libsodium.org/libsodium/releases/libsodium-$(LIBSODIUM_V).tar.gz
+	$(call FETCH,https://download.libsodium.org/libsodium/releases/libsodium-$(LIBSODIUM_V).tar.gz)
 
 build/sources/minisign-$(MINISIGN_V).tar.gz: | build/sources/
-	curl -fL -o $@ https://github.com/jedisct1/minisign/archive/refs/tags/$(MINISIGN_V).tar.gz
+	$(call FETCH,https://github.com/jedisct1/minisign/releases/download/$(MINISIGN_V)/minisign-$(MINISIGN_V).tar.gz)
 
 build/sources/ca-certificates-$(CA_CERTIFICATES_V).pem: | build/sources/
-	curl -fL -o $@ https://curl.se/ca/cacert-$(CA_CERTIFICATES_V).pem
+	$(call FETCH,https://curl.se/ca/cacert-$(CA_CERTIFICATES_V).pem)
 
 
 
@@ -159,6 +164,10 @@ build/stamps/wrapper.stamp: build/stamps/musl.stamp | build/stamps/
 	rm -f build/ssp/libssp_nonshared.a
 	ar rc build/ssp/libssp_nonshared.a
 	sed -i 's|^-L$(SYSROOT)/usr/lib -L .%s$$|-L$(SYSROOT)/usr/lib -L$(CURDIR)/build/ssp -L .%s|' $(SYSROOT)/usr/lib/musl-gcc.specs
+	sed -i 's|%{!shared: $(SYSROOT)/usr/lib/Scrt1.o}|%{!shared: %{static-pie:$(SYSROOT)/usr/lib/rcrt1.o;:$(SYSROOT)/usr/lib/Scrt1.o}}|' $(SYSROOT)/usr/lib/musl-gcc.specs
+	sed -i 's|^-dynamic-linker /lib/ld-musl-x86_64.so.1 -nostdlib|%{!static:%{!static-pie:-dynamic-linker /lib/ld-musl-x86_64.so.1}} -nostdlib|; s|%{static:-static}|%{static:-static} %{static-pie:-static -pie --no-dynamic-linker -z text}|' $(SYSROOT)/usr/lib/musl-gcc.specs
+	grep -q 'static-pie:$(SYSROOT)/usr/lib/rcrt1.o' $(SYSROOT)/usr/lib/musl-gcc.specs
+	grep -q 'static-pie:-static -pie --no-dynamic-linker' $(SYSROOT)/usr/lib/musl-gcc.specs
 	sed 's|@SYSROOT@|$(SYSROOT)|g' scripts/musl-gcc > $(SYSROOT)/usr/bin/musl-gcc
 	chmod 755 $(SYSROOT)/usr/bin/musl-gcc
 	touch $@
@@ -181,8 +190,8 @@ build/stamps/busybox.stamp: build/sources/busybox-$(BUSYBOX_V)/ build/stamps/ker
 	touch $@
 
 build/stamps/runit.stamp: build/sources/runit-$(RUNIT_V)/ build/stamps/wrapper.stamp | build/stamps/
-	echo "$(MUSL_CC)" > $(<D)/src/conf-cc
-	echo "$(MUSL_CC)" > $(<D)/src/conf-ld
+	echo "$(MUSL_CC) $(OPT_CFLAGS)" > $(<D)/src/conf-cc
+	echo "$(MUSL_CC) $(HARDEN_LDFLAGS)" > $(<D)/src/conf-ld
 	cd $(<D)/src && make -j$(JOBS)
 	install -m 755 \
 		$(<D)/src/runit \
@@ -209,8 +218,8 @@ build/stamps/kmod.stamp: build/sources/kmod-$(KMOD_V)/ build/stamps/wrapper.stam
 		--without-zlib \
 		--without-openssl \
 		CC=$(MUSL_CC) \
-		CFLAGS="-I$(SYSROOT)/usr/include" \
-		LDFLAGS="-L$(SYSROOT)/usr/lib" && \
+		CFLAGS="-I$(SYSROOT)/usr/include $(OPT_CFLAGS)" \
+		LDFLAGS="-L$(SYSROOT)/usr/lib $(HARDEN_LDFLAGS)" && \
 	make -j$(JOBS) && \
 	make install DESTDIR=$(SYSROOT)
 
@@ -234,8 +243,8 @@ build/stamps/eudev.stamp: build/sources/eudev-$(EUDEV_V)/ build/stamps/wrapper.s
 		--enable-kmod \
 		PKG_CONFIG=pkg-config \
 		CC=$(MUSL_CC) \
-		CFLAGS="-I$(SYSROOT)/usr/include" \
-		LDFLAGS="-L$(SYSROOT)/lib -L$(SYSROOT)/usr/lib" && \
+		CFLAGS="-I$(SYSROOT)/usr/include $(OPT_CFLAGS)" \
+		LDFLAGS="-L$(SYSROOT)/lib -L$(SYSROOT)/usr/lib $(HARDEN_LDFLAGS)" && \
 	make -j$(JOBS) && \
 	make install DESTDIR=$(SYSROOT)
 	find $(SYSROOT) -type l | while read link; do \
@@ -262,8 +271,8 @@ build/stamps/dhcpcd.stamp: build/sources/dhcpcd-$(DHCPCD_V)/ build/stamps/eudev.
 		--without-openssl \
 		--host=x86_64-linux-musl \
 		CC=$(MUSL_CC) \
-		CFLAGS="-I$(SYSROOT)/usr/include" \
-		LDFLAGS="-L$(SYSROOT)/lib -L$(SYSROOT)/usr/lib" && \
+		CFLAGS="-I$(SYSROOT)/usr/include $(OPT_CFLAGS)" \
+		LDFLAGS="-L$(SYSROOT)/lib -L$(SYSROOT)/usr/lib $(HARDEN_LDFLAGS)" && \
 	make -j$(JOBS) && \
 	make install DESTDIR=$(SYSROOT)
 
@@ -271,7 +280,7 @@ build/stamps/dhcpcd.stamp: build/sources/dhcpcd-$(DHCPCD_V)/ build/stamps/eudev.
 
 build/stamps/zlib.stamp: build/sources/zlib-$(ZLIB_V)/ build/stamps/wrapper.stamp | build/stamps/
 	cd $(<D) && \
-	CC=$(MUSL_CC) ./configure --prefix=/usr && \
+	CC=$(MUSL_CC) CFLAGS="$(OPT_CFLAGS)" LDFLAGS="$(HARDEN_LDFLAGS)" ./configure --prefix=/usr && \
 	make -j$(JOBS) && \
 	make install DESTDIR=$(SYSROOT)
 
@@ -283,8 +292,8 @@ build/stamps/libressl.stamp: build/sources/libressl-$(LIBRESSL_V)/ build/stamps/
 		--prefix=/usr \
 		--host=x86_64-linux-musl \
 		CC=$(MUSL_CC) \
-		CFLAGS="-I$(SYSROOT)/usr/include" \
-		LDFLAGS="-L$(SYSROOT)/lib -L$(SYSROOT)/usr/lib" && \
+		CFLAGS="-I$(SYSROOT)/usr/include $(OPT_CFLAGS)" \
+		LDFLAGS="-L$(SYSROOT)/lib -L$(SYSROOT)/usr/lib $(HARDEN_LDFLAGS)" && \
 	make -j$(JOBS) && \
 	make install DESTDIR=$(SYSROOT)
 	rm -f $(SYSROOT)/usr/lib/libssl.la \
@@ -308,8 +317,8 @@ build/stamps/curl.stamp: build/sources/curl-$(CURL_V)/ build/stamps/wrapper.stam
 		--disable-shared \
 		--enable-static \
 		CC=$(MUSL_CC) \
-		CFLAGS="-I$(SYSROOT)/usr/include" \
-		LDFLAGS="-L$(SYSROOT)/usr/lib" && \
+		CFLAGS="-I$(SYSROOT)/usr/include $(OPT_CFLAGS)" \
+		LDFLAGS="-L$(SYSROOT)/usr/lib $(HARDEN_LDFLAGS)" && \
 	make -j$(JOBS) && \
 	make install DESTDIR=$(SYSROOT)
 
@@ -326,8 +335,8 @@ build/stamps/libsodium.stamp: build/sources/libsodium-$(LIBSODIUM_V)/ build/stam
 		--disable-shared \
 		--enable-static \
 		CC=$(MUSL_CC) \
-		CFLAGS="-I$(SYSROOT)/usr/include" \
-		LDFLAGS="-L$(SYSROOT)/usr/lib" && \
+		CFLAGS="-I$(SYSROOT)/usr/include $(OPT_CFLAGS)" \
+		LDFLAGS="-L$(SYSROOT)/usr/lib $(HARDEN_LDFLAGS)" && \
 	make -j$(JOBS) && \
 	make install DESTDIR=$(SYSROOT)
 	
@@ -340,6 +349,8 @@ build/stamps/minisign.stamp: build/sources/minisign-$(MINISIGN_V)/ build/stamps/
 		-DCMAKE_C_COMPILER=$(MUSL_CC) \
 		-DCMAKE_INSTALL_PREFIX=/usr \
 		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_C_FLAGS="$(HARDEN)" \
+		-DCMAKE_EXE_LINKER_FLAGS="$(HARDEN_LDFLAGS)" \
 		-DSODIUM_INCLUDE_DIR=$(SYSROOT)/usr/include \
 		-DSODIUM_LIBRARY=$(SYSROOT)/usr/lib/libsodium.a \
 		.. && \
@@ -349,20 +360,21 @@ build/stamps/minisign.stamp: build/sources/minisign-$(MINISIGN_V)/ build/stamps/
 
 build/stamps/zstd.stamp: build/sources/zstd-$(ZSTD_V)/ build/stamps/wrapper.stamp | build/stamps/
 	cd $(<D) && \
-	make -j$(JOBS) CC=$(MUSL_CC) PREFIX=/usr && \
+	LDFLAGS="$(HARDEN_LDFLAGS)" make -j$(JOBS) CC=$(MUSL_CC) PREFIX=/usr MOREFLAGS="$(HARDEN)" && \
 	make install PREFIX=/usr DESTDIR=$(SYSROOT)
 	
 	touch $@
 
 build/stamps/flux.stamp: build/sources/flux/ build/stamps/wrapper.stamp | build/stamps/
-	make -j$(JOBS) CC=$(MUSL_CC) -C $(<D)
+	make -j$(JOBS) CC=$(MUSL_CC) EXTRA_CFLAGS="$(HARDEN)" LDFLAGS="$(HARDEN_LDFLAGS)" -C $(<D)
 	install -Dm755 $(<D)/build/flux $(SYSROOT)/usr/bin/flux
 	mkdir -p $(SYSROOT)/etc/flux/alpine-keys
 	install -m 644 $(<D)/keys/alpine/*.rsa.pub $(SYSROOT)/etc/flux/alpine-keys/
 	touch $@
 
 build/stamps/sysroot.stamp: build/stamps/wrapper.stamp build/stamps/busybox.stamp build/stamps/runit.stamp build/stamps/eudev.stamp build/stamps/dhcpcd.stamp build/stamps/flux.stamp build/stamps/curl.stamp build/stamps/libsodium.stamp build/stamps/minisign.stamp build/stamps/zstd.stamp scripts/flux-bootstrap.sh scripts/fetch runit/1 runit/2 runit/3 $(wildcard config/etc/*) $(wildcard config/etc/**/*) $(wildcard config/lib/modules/**/*) $(wildcard services/*) $(wildcard services/**/*) | build/sysroot/
-	for f in bin/busybox sbin/runit sbin/runit-init; do readelf -h $(SYSROOT)/$$f | grep -q 'Type: *EXEC' || { echo "$$f is not a plain static executable" >&2; exit 1; }; done
+	for f in bin/busybox sbin/runit sbin/runit-init; do ! readelf -lW $(SYSROOT)/$$f | grep -q 'program interpreter' && ! readelf -dW $(SYSROOT)/$$f | grep -q NEEDED || { echo "$$f is not a static executable" >&2; exit 1; }; done
+	$(SYSROOT)/bin/busybox true
 	mkdir -p $(addprefix $(SYSROOT)/, $(SYSROOT_BASE))
 	chmod 700 $(SYSROOT)/root
 	chmod 1777 $(SYSROOT)/tmp
@@ -391,12 +403,7 @@ build/stamps/sysroot.stamp: build/stamps/wrapper.stamp build/stamps/busybox.stam
 		exit 1; \
 	fi; \
 	cp -Pf $$GCCRT_LIB/libgcc_s.so* $$GCCRT_LIB/libstdc++.so* $$GCCRT_LIB/libgomp.so* $$GCCRT_LIB/libatomic.so* $(SYSROOT)/usr/lib/
-	if [ -f /lib/ld-musl-x86_64.so.1 ]; then \
-		CLANG_CC="clang --target=x86_64-linux-musl"; \
-	else \
-		CLANG_CC="clang"; \
-	fi; \
-	$(MAKE) -C $(SHINIGAMI) LLVM=1 CC="$$CLANG_CC" HOSTCC="$$CLANG_CC" -j$(JOBS)
+	cd $(SHINIGAMI) && ./scripts/build-kira.sh -j$(JOBS)
 	sudo $(MAKE) -C $(SHINIGAMI) LLVM=1 INSTALL_MOD_PATH=$(SYSROOT) modules_install
 	sudo rm -f $(SYSROOT)/lib/modules/*/build
 	sudo chown -R $(or $(SUDO_UID),$(shell id -u)):$(or $(SUDO_GID),$(shell id -g)) $(SHINIGAMI)
