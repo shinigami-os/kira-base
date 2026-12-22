@@ -2,8 +2,16 @@
 # PATH is intentionally not exported: needed only for this script's own command lookups, and must not leak through switch_root into the real system's environment
 PATH=/bin:/sbin
 
+# only when someone has to type: a normal boot has no use for them this early
+load_keyboard() {
+    for mod in i8042 atkbd hid_generic; do
+        modprobe "$mod" 2>/dev/null || true
+    done
+}
+
 # PID 1 exiting panics the kernel, and plain /bin/sh can hit EOF and exit on its own, so route every rescue path through this instead
 rescue_shell() {
+    load_keyboard
     /bin/sh
     while true; do sleep 3600; done
 }
@@ -17,6 +25,7 @@ check_fs() {
     e2fsck -p "$1"
     status=$?
     if [ $((status & 4)) -ne 0 ]; then
+        load_keyboard
         echo "[initramfs] $1 has errors that need your decision: run 'e2fsck $1', then 'exit' to go on booting"
         /bin/sh
     elif [ $status -ge 8 ]; then

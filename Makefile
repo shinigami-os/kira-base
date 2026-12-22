@@ -512,7 +512,10 @@ build/initramfs.cpio.gz: build/stamps/sysroot.stamp build/stamps/e2fsck.stamp ru
 	for mod in kernel/drivers/ata/libahci.ko kernel/drivers/ata/ahci.ko \
 	           kernel/drivers/cdrom/cdrom.ko kernel/drivers/scsi/sr_mod.ko \
 	           kernel/drivers/virtio/virtio_pci_legacy_dev.ko kernel/drivers/virtio/virtio_pci_modern_dev.ko \
-	           kernel/drivers/virtio/virtio_pci.ko kernel/drivers/block/virtio_blk.ko; do \
+	           kernel/drivers/virtio/virtio_pci.ko kernel/drivers/block/virtio_blk.ko \
+	           kernel/drivers/input/serio/i8042.ko kernel/drivers/input/serio/libps2.ko \
+	           kernel/drivers/input/vivaldi-fmap.ko kernel/drivers/input/keyboard/atkbd.ko \
+	           kernel/drivers/hid/hid-generic.ko; do \
 		mkdir -p $(INITRAMFS_ROOT)/lib/modules/$(KERNEL_VERSION)/$$(dirname $$mod); \
 		cp $(SYSROOT)/lib/modules/$(KERNEL_VERSION)/$$mod $(INITRAMFS_ROOT)/lib/modules/$(KERNEL_VERSION)/$$mod; \
 	done
