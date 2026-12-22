@@ -26,6 +26,8 @@ fi
 # nothing else reads /etc/fstab: without these /boot/efi stays unmounted and swap never activates
 mount -a 2>/dev/null || true
 swapon -a 2>/dev/null || true
+# randomness saved by the last shutdown, before anything makes a key
+seedrng >/dev/null 2>&1
 # in memory, so it starts empty at every boot; an fstab entry of its own wins
 mountpoint -q /tmp || mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
 # /var/run must be a symlink to /run: some packages hardcode one path, others the other, and without the symlink they silently can't talk to each other

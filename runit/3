@@ -28,6 +28,8 @@ while [ $i -lt 10 ]; do
 done
 kill -KILL -1
 
+seedrng >/dev/null 2>&1
+
 echo "[stage 3] unmounting filesystems..."
 # before swapoff, which would first read back whatever of it was swapped out
 umount /tmp 2>/dev/null
