@@ -25,6 +25,8 @@ fi
 # nothing else reads /etc/fstab: without these /boot/efi stays unmounted and swap never activates
 mount -a 2>/dev/null || true
 swapon -a 2>/dev/null || true
+# in memory, so it starts empty at every boot; an fstab entry of its own wins
+mountpoint -q /tmp || mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
 # /var/run must be a symlink to /run: some packages hardcode one path, others the other, and without the symlink they silently can't talk to each other
 rm -rf /var/run
 ln -sf /run /var/run
@@ -48,6 +50,16 @@ chmod 0755 /run/user
 touch /run/utmp
 mkdir -p /dev/shm
 mount -t tmpfs tmpfs /dev/shm
+
+echo "[stage 1] applying kernel settings..."
+# the kernel leaves these off: links and files planted by another user in /tmp are not followed, kernel addresses stay hidden,
+# and packets that could not have come from their interface are dropped (2: VPNs and several networks at once keep working)
+sysctl -e -q -w fs.protected_symlinks=1 fs.protected_hardlinks=1 fs.protected_fifos=1 fs.protected_regular=2 \
+    kernel.kptr_restrict=1 net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2
+# packages first, then the user's own, so theirs win
+for conf in /usr/lib/sysctl.d/*.conf /etc/sysctl.d/*.conf /etc/sysctl.conf; do
+    [ -f "$conf" ] && sysctl -e -q -p "$conf"
+done
 
 echo "[stage 1] setting hostname..."
 hostname -F /etc/hostname

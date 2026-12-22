@@ -1,7 +1,7 @@
 SYSROOT = $(CURDIR)/build/sysroot
 INITRAMFS_ROOT = $(CURDIR)/build/initramfs-root
 KERNEL_VERSION = $(shell [ -f ../shinigami/include/config/kernel.release ] && cat ../shinigami/include/config/kernel.release || echo "unknown")
-KIRA_BASE_VERSION = 26.12-4
+KIRA_BASE_VERSION = 26.12-5
 SOURCE_DIR = build/sources
 MUSL_V = 1.2.6
 BUSYBOX_V = 1.38.0
@@ -16,13 +16,19 @@ ZSTD_V = 1.6.0
 MINISIGN_V = 2.0.1
 LIBSODIUM_V = 1.0.22
 CA_CERTIFICATES_V = 2026-12-03
+E2FSPROGS_V = 1.47.4
+FLUX_V = 26.12-11
+FLUX_COMMIT = 8555b3b8648858e82acbc02b20e00edce143a227
+INTEL_UCODE_V = 20261110
+INTEL_UCODE_COMMIT = d71fe4e2f0f70a49ebbac7f2c7e915f181361974
+AMD_UCODE_V = 20261124
+AMD_UCODE_COMMIT = c46910a4cbd8332ac45205424c5383dfbcb99ac5
 SHINIGAMI = $(CURDIR)/../shinigami
 JOBS ?= 4
 HARDEN = -fstack-protector-strong -fstack-clash-protection
 OPT_CFLAGS = -O2 $(HARDEN)
 HARDEN_LDFLAGS = -Wl,-z,relro,-z,now,-z,noexecstack
 FETCH = curl -fL -o $@.part $(1) && echo "$$(grep ' $(notdir $@)$$' $(CURDIR)/sources.sha256 | cut -d' ' -f1)  $@.part" | sha256sum -c - && mv $@.part $@
-LATEST_TAG = $$(git ls-remote --tags --refs $(1) | sed 's|.*refs/tags/||' | grep -E '$(2)' | sort -V | tail -n 1)
 
 MUSL_CC = $(SYSROOT)/usr/bin/musl-gcc
 
@@ -80,14 +86,14 @@ build/sources/zlib-$(ZLIB_V).tar.gz: | build/sources/
 build/sources/libressl-$(LIBRESSL_V).tar.gz: | build/sources/
 	$(call FETCH,https://ftp.openbsd.org/pub/OpenBSD/LibreSSL/libressl-$(LIBRESSL_V).tar.gz)
 
-build/sources/flux/: | build/sources/
-	git clone --depth=1 --branch $(call LATEST_TAG,https://github.com/shinigami-os/flux,^v[0-9]) https://github.com/shinigami-os/flux $@
+build/sources/flux-$(FLUX_V)/: | build/sources/
+	git clone --depth=1 --revision=$(FLUX_COMMIT) https://github.com/shinigami-os/flux $@
 
-build/sources/intel-ucode/: | build/sources/
-	git clone --depth=1 --branch $(call LATEST_TAG,https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files,^microcode-[0-9]+) https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files $@
+build/sources/intel-ucode-$(INTEL_UCODE_V)/: | build/sources/
+	git clone --depth=1 --revision=$(INTEL_UCODE_COMMIT) https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files $@
 
-build/sources/amd-ucode/: | build/sources/
-	git clone --filter=blob:none --no-checkout --depth=1 --branch $(call LATEST_TAG,https://gitlab.com/kernel-firmware/linux-firmware.git,^20[0-9]{6}$$) https://gitlab.com/kernel-firmware/linux-firmware.git $@
+build/sources/amd-ucode-$(AMD_UCODE_V)/: | build/sources/
+	git clone --filter=blob:none --no-checkout --depth=1 --revision=$(AMD_UCODE_COMMIT) https://gitlab.com/kernel-firmware/linux-firmware.git $@
 	cd $@ && git sparse-checkout init --cone && git sparse-checkout set amd-ucode && git checkout
 
 build/sources/curl-$(CURL_V).tar.gz: | build/sources/
@@ -101,6 +107,9 @@ build/sources/libsodium-$(LIBSODIUM_V).tar.gz: | build/sources/
 
 build/sources/minisign-$(MINISIGN_V).tar.gz: | build/sources/
 	$(call FETCH,https://github.com/jedisct1/minisign/releases/download/$(MINISIGN_V)/minisign-$(MINISIGN_V).tar.gz)
+
+build/sources/e2fsprogs-$(E2FSPROGS_V).tar.xz: | build/sources/
+	$(call FETCH,https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$(E2FSPROGS_V)/e2fsprogs-$(E2FSPROGS_V).tar.xz)
 
 build/sources/ca-certificates-$(CA_CERTIFICATES_V).pem: | build/sources/
 	$(call FETCH,https://curl.se/ca/cacert-$(CA_CERTIFICATES_V).pem)
@@ -145,6 +154,9 @@ build/sources/libsodium-$(LIBSODIUM_V)/: build/sources/libsodium-$(LIBSODIUM_V).
 
 build/sources/minisign-$(MINISIGN_V)/: build/sources/minisign-$(MINISIGN_V).tar.gz
 	tar xzf $< -C build/sources
+
+build/sources/e2fsprogs-$(E2FSPROGS_V)/: build/sources/e2fsprogs-$(E2FSPROGS_V).tar.xz
+	tar xJf $< -C build/sources
 
 
 #! Compile
@@ -365,7 +377,23 @@ build/stamps/zstd.stamp: build/sources/zstd-$(ZSTD_V)/ build/stamps/wrapper.stam
 	
 	touch $@
 
-build/stamps/flux.stamp: build/sources/flux/ build/stamps/wrapper.stamp | build/stamps/
+build/stamps/e2fsck.stamp: build/sources/e2fsprogs-$(E2FSPROGS_V)/ build/stamps/kernel-headers.stamp build/stamps/wrapper.stamp | build/stamps/
+	cd $(<D) && \
+	./configure \
+		--host=x86_64-linux-musl \
+		--disable-nls \
+		--disable-uuidd \
+		--disable-fuse2fs \
+		--without-libarchive \
+		CC=$(MUSL_CC) \
+		CFLAGS="-I$(SYSROOT)/usr/include $(OPT_CFLAGS)" \
+		LDFLAGS="-static $(HARDEN_LDFLAGS)" && \
+	make -j$(JOBS) libs && \
+	make -j$(JOBS) -C e2fsck e2fsck
+
+	touch $@
+
+build/stamps/flux.stamp: build/sources/flux-$(FLUX_V)/ build/stamps/wrapper.stamp | build/stamps/
 	make -j$(JOBS) CC=$(MUSL_CC) EXTRA_CFLAGS="$(HARDEN)" LDFLAGS="$(HARDEN_LDFLAGS)" -C $(<D)
 	install -Dm755 $(<D)/build/flux $(SYSROOT)/usr/bin/flux
 	mkdir -p $(SYSROOT)/etc/flux/alpine-keys
@@ -411,8 +439,7 @@ build/stamps/sysroot.stamp: build/stamps/wrapper.stamp build/stamps/busybox.stam
 	mkdir -p $(SYSROOT)/etc/ssl/certs
 	mkdir -p $(SYSROOT)/run/dbus
 	mkdir -p $(SYSROOT)/var/run/dbus
-	FLUX_V=$$(sed -n 's/^#define FLUX_VERSION "\(.*\)"/\1/p' build/sources/flux/include/flux.h); \
-	sed -e 's/@MUSL_V@/$(MUSL_V)/' -e 's/@BUSYBOX_V@/$(BUSYBOX_V)/' -e 's/@RUNIT_V@/$(RUNIT_V)/' -e 's/@EUDEV_V@/$(EUDEV_V)/' -e 's/@DHCPCD_V@/$(DHCPCD_V)/' -e 's/@ZLIB_V@/$(ZLIB_V)/' -e 's/@LIBRESSL_V@/$(LIBRESSL_V)/' -e 's/@CURL_V@/$(CURL_V)/' -e 's/@ZSTD_V@/$(ZSTD_V)/' -e 's/@LIBSODIUM_V@/$(LIBSODIUM_V)/' -e 's/@MINISIGN_V@/$(MINISIGN_V)/' -e "s/@FLUX_V@/$$FLUX_V/" scripts/flux-bootstrap.sh > $(SYSROOT)/usr/bin/flux-bootstrap.sh
+	sed -e 's/@MUSL_V@/$(MUSL_V)/' -e 's/@BUSYBOX_V@/$(BUSYBOX_V)/' -e 's/@RUNIT_V@/$(RUNIT_V)/' -e 's/@EUDEV_V@/$(EUDEV_V)/' -e 's/@DHCPCD_V@/$(DHCPCD_V)/' -e 's/@ZLIB_V@/$(ZLIB_V)/' -e 's/@LIBRESSL_V@/$(LIBRESSL_V)/' -e 's/@CURL_V@/$(CURL_V)/' -e 's/@ZSTD_V@/$(ZSTD_V)/' -e 's/@LIBSODIUM_V@/$(LIBSODIUM_V)/' -e 's/@MINISIGN_V@/$(MINISIGN_V)/' -e 's/@FLUX_V@/$(FLUX_V)/' scripts/flux-bootstrap.sh > $(SYSROOT)/usr/bin/flux-bootstrap.sh
 	chmod 755 $(SYSROOT)/usr/bin/flux-bootstrap.sh
 	install -m 755 scripts/fetch $(SYSROOT)/usr/bin/fetch
 	mkdir -p $(SYSROOT)/etc/pam.d
@@ -452,14 +479,14 @@ build/stamps/kernel-headers.stamp: | build/stamps/
 	make -j$(JOBS) -C $(SHINIGAMI) headers_install INSTALL_HDR_PATH=$(SYSROOT)/usr
 	touch $@
 
-build/microcode.cpio: build/sources/intel-ucode/ build/sources/amd-ucode/ | build/
+build/microcode.cpio: build/sources/intel-ucode-$(INTEL_UCODE_V)/ build/sources/amd-ucode-$(AMD_UCODE_V)/ | build/
 	rm -rf build/microcode-root
 	mkdir -p build/microcode-root/kernel/x86/microcode
-	cat build/sources/intel-ucode/intel-ucode/* > build/microcode-root/kernel/x86/microcode/GenuineIntel.bin
-	cat build/sources/amd-ucode/amd-ucode/microcode_amd*.bin > build/microcode-root/kernel/x86/microcode/AuthenticAMD.bin
+	cat build/sources/intel-ucode-$(INTEL_UCODE_V)/intel-ucode/* > build/microcode-root/kernel/x86/microcode/GenuineIntel.bin
+	cat build/sources/amd-ucode-$(AMD_UCODE_V)/amd-ucode/microcode_amd*.bin > build/microcode-root/kernel/x86/microcode/AuthenticAMD.bin
 	cd build/microcode-root && find . | cpio -oH newc --owner root:root > $(CURDIR)/build/microcode.cpio
 
-build/initramfs.cpio.gz: build/stamps/sysroot.stamp runit/1-initramfs build/microcode.cpio | build/
+build/initramfs.cpio.gz: build/stamps/sysroot.stamp build/stamps/e2fsck.stamp runit/1-initramfs build/microcode.cpio | build/
 	rm -rf $(INITRAMFS_ROOT)
 	mkdir -p $(INITRAMFS_ROOT)/bin \
 			$(INITRAMFS_ROOT)/sbin \
@@ -471,7 +498,9 @@ build/initramfs.cpio.gz: build/stamps/sysroot.stamp runit/1-initramfs build/micr
 	mkdir -p $(INITRAMFS_ROOT)/cdrom
 	cp $(SYSROOT)/lib/ld-musl-x86_64.so.1 $(INITRAMFS_ROOT)/lib/
 	cp $(SYSROOT)/bin/busybox $(INITRAMFS_ROOT)/bin/busybox
-	for cmd in sh cat grep tr cut tail sleep mkdir basename tar ls; do \
+	install -m 755 -s build/sources/e2fsprogs-$(E2FSPROGS_V)/e2fsck/e2fsck $(INITRAMFS_ROOT)/sbin/e2fsck
+	! readelf -lW $(INITRAMFS_ROOT)/sbin/e2fsck | grep -q 'program interpreter'
+	for cmd in sh cat grep tr cut tail sleep mkdir basename tar ls blkid findfs; do \
 		ln -sf busybox $(INITRAMFS_ROOT)/bin/$$cmd; \
 	done
 	ln -sf ../bin/busybox $(INITRAMFS_ROOT)/sbin/mount

@@ -14,16 +14,26 @@ sv exit /etc/sv/* 2>/dev/null
 
 echo "[stage 3] killing all processes..."
 kill -TERM -1
-sleep 1
+# up to 5 s to save and exit, less when they are all gone. Kernel threads and zombies have an empty cmdline
+i=0
+while [ $i -lt 10 ]; do
+    left=
+    for proc in /proc/[0-9]*; do
+        case "${proc#/proc/}" in 1|$$) continue ;; esac
+        [ -n "$(cat "$proc/cmdline" 2>/dev/null)" ] && left=1 && break
+    done
+    [ -z "$left" ] && break
+    sleep 0.5
+    i=$((i + 1))
+done
 kill -KILL -1
 
 echo "[stage 3] unmounting filesystems..."
-umount /boot/efi 2>/dev/null
-umount /run
-umount /dev/pts
-umount /dev
-umount /sys
-umount /proc
+# before swapoff, which would first read back whatever of it was swapped out
+umount /tmp 2>/dev/null
+swapoff -a 2>/dev/null
+# every disk, a separate /home too; what is still busy becomes read-only
+umount -a -r 2>/dev/null
 
 echo "[stage 3] running sync..."
 sync
