@@ -1,7 +1,7 @@
 SYSROOT = $(CURDIR)/build/sysroot
 INITRAMFS_ROOT = $(CURDIR)/build/initramfs-root
 KERNEL_VERSION = $(shell [ -f ../shinigami/include/config/kernel.release ] && cat ../shinigami/include/config/kernel.release || echo "unknown")
-KIRA_BASE_VERSION = 26.12-5
+KIRA_BASE_VERSION = 26.12-6
 SOURCE_DIR = build/sources
 MUSL_V = 1.2.6
 BUSYBOX_V = 1.38.0
@@ -17,8 +17,8 @@ MINISIGN_V = 2.0.1
 LIBSODIUM_V = 1.0.22
 CA_CERTIFICATES_V = 2026-12-03
 E2FSPROGS_V = 1.47.4
-FLUX_V = 26.12-11
-FLUX_COMMIT = 8555b3b8648858e82acbc02b20e00edce143a227
+FLUX_V = 26.12-12
+FLUX_COMMIT = 702ef913f7f24914bcfa64248523a8e9addffa07
 INTEL_UCODE_V = 20261110
 INTEL_UCODE_COMMIT = d71fe4e2f0f70a49ebbac7f2c7e915f181361974
 AMD_UCODE_V = 20261124
@@ -458,7 +458,7 @@ build/stamps/sysroot.stamp: build/stamps/wrapper.stamp build/stamps/busybox.stam
 	mkdir -p $(SYSROOT)/run/user
 	sudo chmod 1777 $(SYSROOT)/run/user
 	printf 'KIRA_BASE_VERSION=%s\n' "$(KIRA_BASE_VERSION)" > $(SYSROOT)/etc/kira-release
-	printf 'live /lib/libc.so\nlive /bin/busybox\nlive /usr/bin/curl\nlive /etc/ssl/certs/ca-certificates.crt\nlive /etc/profile\nlive /etc/zshenv\nlive /usr/sbin/dhcpcd\nlive /sbin/reboot\nlive /sbin/poweroff\nlive /sbin/halt\nrestart:eudev /usr/sbin/udevd\nboot /sbin/runit\nboot /sbin/runit-init\nboot /sbin/sv\nboot /sbin/chpst\nboot /sbin/runsv\nboot /sbin/runsvdir\nboot /sbin/svlogd\nboot /etc/runit/1\nboot /etc/runit/2\nboot /etc/runit/3\n' > $(SYSROOT)/etc/kira-update-manifest
+	printf 'live /lib/ld-musl-x86_64.so.1\nlive /bin/busybox\nlive /usr/bin/curl\nlive /etc/ssl/certs/ca-certificates.crt\nlive /etc/profile\nlive /etc/zshenv\nlive /usr/sbin/dhcpcd\nlive /sbin/reboot\nlive /sbin/poweroff\nlive /sbin/halt\nrestart:eudev /usr/sbin/udevd\nboot /sbin/runit\nboot /sbin/runit-init\nboot /sbin/sv\nboot /sbin/chpst\nboot /sbin/runsv\nboot /sbin/runsvdir\nboot /sbin/svlogd\nboot /etc/runit/1\nboot /etc/runit/2\nboot /etc/runit/3\n' > $(SYSROOT)/etc/kira-update-manifest
 	for svc in $(notdir $(wildcard services/*)); do \
 		printf 'service /etc/sv/%s\n' "$$svc" >> $(SYSROOT)/etc/kira-update-manifest; \
 	done
@@ -500,7 +500,7 @@ build/initramfs.cpio.gz: build/stamps/sysroot.stamp build/stamps/e2fsck.stamp ru
 	cp $(SYSROOT)/bin/busybox $(INITRAMFS_ROOT)/bin/busybox
 	install -m 755 -s build/sources/e2fsprogs-$(E2FSPROGS_V)/e2fsck/e2fsck $(INITRAMFS_ROOT)/sbin/e2fsck
 	! readelf -lW $(INITRAMFS_ROOT)/sbin/e2fsck | grep -q 'program interpreter'
-	for cmd in sh cat grep tr cut tail sleep mkdir basename tar ls blkid findfs; do \
+	for cmd in sh cat grep tr cut tail sleep mkdir basename tar ls blkid findfs cp mv rm sync; do \
 		ln -sf busybox $(INITRAMFS_ROOT)/bin/$$cmd; \
 	done
 	ln -sf ../bin/busybox $(INITRAMFS_ROOT)/sbin/mount

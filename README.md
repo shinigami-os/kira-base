@@ -75,6 +75,7 @@ kira-base/
     eudev-trigger/      oneshot: udevadm trigger --action=add + settle (coldplug at boot)
     udev-input-trigger/ oneshot: sets ID_INPUT_* properties via udevadm test
     getty-tty1/         baseline tty1 login (server tier; desktop tier disables this via greetd's post-install)
+    periodic/           weekly SSD trim, daily look for updates
     syslog/             system logging
   config/
     etc/
@@ -94,6 +95,7 @@ kernel → runit-init (PID 1)
        ├── eudev-trigger       udevadm trigger --action=add + settle (oneshot, coldplug)
        ├── udev-input-trigger  set ID_INPUT_* on input devices (oneshot)
        ├── getty-tty1          baseline tty1 login (disabled by greetd on desktop tier)
+       ├── periodic            weekly SSD trim, daily look for updates (off on the live ISO)
        └── [flux-managed services installed by kira-installer: greetd, dbus, polkitd,
             NetworkManager, elogind, seatd, etc.]
   └── stage 3: shutdown cleanup
@@ -109,7 +111,13 @@ Before that, the initramfs waits for the root disk and checks it with `e2fsck -p
 
 Kernel settings: `runit/1` turns on the protections for links and files in shared folders (`fs.protected_*`), hides kernel addresses (`kernel.kptr_restrict`) and drops packets with an impossible source (`rp_filter=2`, the mode that works with VPNs). It then applies `/usr/lib/sysctl.d/*.conf`, `/etc/sysctl.d/*.conf` and `/etc/sysctl.conf`, in that order, so your own files win.
 
+`/run` belongs to root (mode 0755): a service that needs its own folder there makes it in its `run` script, as root.
+
 The system log is `/var/log/messages`, readable by root only.
+
+## Periodic jobs
+
+The `periodic` service does what a computer needs now and then, 5 minutes after the start at the earliest: once a week `fstrim` on the ext4, btrfs, xfs and f2fs disks of `/etc/fstab`, and once a day `flux check` and `flux sys check`, which only look and install nothing (Settings shows the result). The jobs have no fixed hour, since a laptop is often off then: each one runs once its last run is old enough. The dates are the files in `/var/lib/kira/periodic`; a file named `updates.off` there turns the daily look off, and `touch /etc/sv/periodic/down` with `sv down periodic` turns everything off.
 
 ## Shutdown
 
@@ -123,12 +131,14 @@ The serial console (`console` service) only starts when the kernel command line 
 
 ## Versioning
 
-Same release-based scheme as `flux`: `YY.MM`, optionally `-N` for a hotfix release in that month (e.g. current: `26.12-5`). `KIRA_BASE_VERSION` in the Makefile is the single source of truth; it gets baked into every built sysroot as `/etc/kira-release` (`KIRA_BASE_VERSION=26.12-5`).
+Same release-based scheme as `flux`: `YY.MM`, optionally `-N` for a hotfix release in that month (e.g. current: `26.12-6`). `KIRA_BASE_VERSION` in the Makefile is the single source of truth; it gets baked into every built sysroot as `/etc/kira-release` (`KIRA_BASE_VERSION=26.12-6`).
 
 **Updating an installed system: `flux sys upgrade base`.** Unlike flux (a single binary, atomically replaceable) kira-base ships musl, BusyBox, and runit : things every running process and PID 1 itself depend on continuously, so it can't rebuild itself from source on an installed system (no cross-toolchain or kernel tree there) or hot-swap its core the way flux hot-swaps its own binary. Instead:
 - `make` here produces `build/rootfs.tar.xz` (the full sysroot) and `build/initramfs.cpio.gz`.
 - `sysroot.stamp` also writes `/etc/kira-update-manifest` into the sysroot, classifying every core file as `live` (safe to replace immediately : musl, BusyBox, curl, the CA bundle, the bootstrap `dhcpcd`), `restart:<service>` (replaced then that service restarted; e.g. `eudev`), or `boot` (replaced on disk but only takes effect next reboot : `runit-init`/`runsvdir`/`runsv`/`sv`/`chpst`/`svlogd`, the `runit/1,2,3` stage scripts, since they're already running and a file replace doesn't change what's in memory).
 - On an installed Kira system, `flux sys check` checks `kira-base`'s tags against `/etc/kira-release` and tells you to run `flux sys upgrade base` if there's a newer one (never runs it automatically). `flux sys upgrade base` downloads, verifies, and applies the manifest, including the new initramfs, then reports whether a reboot is needed.
+
+**Going back.** `flux sys upgrade base` keeps every file it replaces in `/var/lib/flux/base-previous`. When the new base starts but misbehaves, `flux sys rollback base` puts the previous one back (and the same command returns to the new one). When it does not start at all, `kira.base=previous` on the kernel command line does the same from the initramfs, before anything of the disk runs, so a broken init, BusyBox or musl can be left too; `kira-grub` has a menu entry for it. That one is a one-way trip: the broken base is not kept, and `flux sys upgrade base` installs it again. The kernel is separate: older kernels stay in the boot menu.
 
 The initramfs hands over to the program named by `init=` on the kernel command line (the last one wins, like in the kernel) and to `/sbin/runit-init` when there is none or it is missing from the new root, so `init=/bin/sh` works as a repair shell and tools that wrap init (such as kokuin's `kokuin-init`) can sit in front of runit.
 

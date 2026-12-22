@@ -33,6 +33,26 @@ check_fs() {
     fi
 }
 
+# 'flux sys upgrade base' keeps the files it replaces. Copied back from here, with nothing run from the disk, a base whose init,
+# BusyBox or musl does not work can be left too
+restore_base() {
+    old=/newroot/var/lib/flux/base-previous
+    if [ ! -f "$old/etc/kira-update-manifest" ]; then
+        echo "[initramfs] no previous base is kept on this disk, booting the installed one"
+        return
+    fi
+    echo "[initramfs] bringing back the previous base, $(cut -d= -f2 "$old/etc/kira-release")"
+    mount -o remount,rw /newroot
+    while read -r kind path; do
+        case "$kind" in service|absent) rm -rf "/newroot$path" ;; esac
+        [ "$kind" = absent ] && continue
+        rm -rf "/newroot$path.new"
+        cp -a "$old$path" "/newroot$path.new" && mv -f "/newroot$path.new" "/newroot$path"
+    done < "$old/etc/kira-update-manifest"
+    sync
+    mount -o remount,ro /newroot
+}
+
 boot_root() {
     if [ ! -x "/newroot$INIT" ] && [ ! -L "/newroot$INIT" ]; then
         echo "[initramfs] init=$INIT is not in the new root, starting /sbin/runit-init instead"
@@ -140,5 +160,7 @@ while read -r spec dir type opts dump pass <&3; do
     case "$spec" in ''|'#'*) continue ;; esac
     [ "$dir" != / ] && [ "${pass:-0}" != 0 ] && dev=$(findfs "$spec" 2>/dev/null) && check_fs "$dev"
 done 3< /newroot/etc/fstab
+
+grep -q 'kira.base=previous' /proc/cmdline && restore_base
 
 boot_root

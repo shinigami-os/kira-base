@@ -1,0 +1,27 @@
+#!/bin/sh
+# what a computer needs now and then. Not at fixed hours, a laptop is often off then: each job runs once its last run is old enough.
+# Settings turns the update check off with updates.off
+grep -q 'root=live' /proc/cmdline && { sv d /etc/sv/periodic; exit 0; }
+
+done_dir=/var/lib/kira/periodic
+mkdir -p "$done_dir"
+due() { [ -z "$(find "$done_dir/$1" -mmin "-$2" 2>/dev/null)" ]; }
+
+# tells the SSD which blocks are free, on the disks of /etc/fstab
+trim() {
+    while read -r _ dir type _; do
+        case "$type" in ext4|btrfs|xfs|f2fs) mountpoint -q "$dir" && fstrim "$dir" ;; esac
+    done < /etc/fstab
+}
+
+sleep 300
+while :; do
+    if due trim 10080; then
+        trim
+        touch "$done_dir/trim"
+    fi
+    if [ ! -e "$done_dir/updates.off" ] && due updates 1440; then
+        nice flux check && flux sys check && touch "$done_dir/updates"
+    fi
+    sleep 3600
+done > /dev/null 2>&1
