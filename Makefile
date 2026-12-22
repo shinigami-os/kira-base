@@ -409,7 +409,7 @@ build/stamps/sysroot.stamp: build/stamps/wrapper.stamp build/stamps/busybox.stam
 	chmod 1777 $(SYSROOT)/var/tmp
 	chmod 755 $(SYSROOT)/run
 	chmod 755 $(SYSROOT)/var/empty
-	ln -sf lib $(SYSROOT)/usr/lib64
+	ln -sfn lib $(SYSROOT)/usr/lib64
 
 	install -m 755 runit/1 runit/2 runit/3 $(SYSROOT)/etc/runit
 	cp -a services/* $(SYSROOT)/etc/sv
